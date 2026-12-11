@@ -8,7 +8,7 @@ use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-const MAX_WS_PAYLOAD: usize = 8 * 1024 * 1024;
+const MAX_WS_PAYLOAD: usize = 32 * 1024 * 1024;
 const MAX_EVENTS: usize = 256;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const IO_TIMEOUT: Duration = Duration::from_secs(10);
