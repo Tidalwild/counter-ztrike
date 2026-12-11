@@ -1,0 +1,11 @@
+[package]
+name = "counter-ztrike"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Site-agnostic two-speed autonomous web control over loopback CDP: game-state XHR/AX deltas, zero-LLM fuzzy control ranking, active modal scoping, and parameterized Donk Crystallized Reflexes."
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
