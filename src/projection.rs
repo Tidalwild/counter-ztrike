@@ -220,7 +220,9 @@ fn detect_active_modal_scope(
 pub fn detect_wall(title: &str, text: &str, blocked: &BTreeSet<String>) -> Option<String> {
     let hay = format!("{title}\n{text}").to_ascii_lowercase();
     for m in [
-        "verify you are human", "cloudflare", "turnstile", "recaptcha", "hcaptcha",
+        "verify you are human", "confirm you are a human", "not a bot",
+        "access to this page has been denied", "are you a robot",
+        "cloudflare", "turnstile", "recaptcha", "hcaptcha",
         "robot check", "complete the security check", "captcha",
     ] {
         if hay.contains(m) {
