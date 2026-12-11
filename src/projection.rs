@@ -229,6 +229,14 @@ pub fn detect_wall(title: &str, text: &str, blocked: &BTreeSet<String>) -> Optio
             return Some("captcha".to_string());
         }
     }
+    for m in [
+        "use a passkey", "touch id", "face id", "security key",
+        "windows hello", "approve on your phone", "authenticator app", "passkey",
+    ] {
+        if hay.contains(m) {
+            return Some("passkey_or_biometric".to_string());
+        }
+    }
     if !blocked.is_empty()
         || [
             "enter verification code", "one-time passcode", "sign in to continue",
