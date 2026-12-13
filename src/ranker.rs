@@ -5,18 +5,24 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 const STOPWORDS: &[&str] = &[
-    "a", "an", "and", "at", "by", "for", "from", "in", "into", "is", "it", "me", "my", "of",
-    "on", "or", "please", "the", "this", "to", "with", "its", "page", "site", "open",
+    "a", "an", "and", "at", "by", "for", "from", "in", "into", "is", "it", "me", "my", "of", "on",
+    "or", "please", "the", "this", "to", "with", "its", "page", "site", "open",
 ];
 
 const SYNONYM_GROUPS: &[&[&str]] = &[
-    &["checkout", "payment", "pay", "cart", "bag", "basket", "order", "review"],
+    &[
+        "checkout", "payment", "pay", "cart", "bag", "basket", "order", "review",
+    ],
     &["search", "find", "query", "lookup", "filter"],
     &["drink", "beverage", "cola", "coke", "soda"],
     &["login", "signin", "account", "auth", "profile"],
-    &["submit", "continue", "next", "confirm", "apply", "go", "save"],
+    &[
+        "submit", "continue", "next", "confirm", "apply", "go", "save",
+    ],
     &["close", "dismiss", "accept", "ok", "agree", "allow"],
-    &["address", "location", "deliver", "delivery", "street", "office"],
+    &[
+        "address", "location", "deliver", "delivery", "street", "office",
+    ],
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,7 +52,11 @@ pub fn expand_synonyms(tokens: &[String]) -> BTreeSet<String> {
     expanded
 }
 
-pub fn rank_controls_for_goal(goal: &str, controls: &[Control], limit: usize) -> Vec<RankedControl> {
+pub fn rank_controls_for_goal(
+    goal: &str,
+    controls: &[Control],
+    limit: usize,
+) -> Vec<RankedControl> {
     let raw_tokens = tokenize_general(goal);
     let syn_tokens = expand_synonyms(&raw_tokens);
     let wants_search = syn_tokens.contains("search");
@@ -62,13 +72,18 @@ pub fn rank_controls_for_goal(goal: &str, controls: &[Control], limit: usize) ->
                     score += 12;
                 } else if tok.len() >= 3 && hay_low.contains(tok.as_str()) {
                     score += 8;
-                } else if tok.len() >= 3 && ctrl_tokens.iter().any(|ct| ct.starts_with(tok) || tok.starts_with(ct)) {
+                } else if tok.len() >= 3
+                    && ctrl_tokens
+                        .iter()
+                        .any(|ct| ct.starts_with(tok) || tok.starts_with(ct))
+                {
                     score += 6;
                 }
             }
             for syn in &syn_tokens {
                 if !raw_tokens.contains(syn)
-                    && (ctrl_tokens.contains(syn) || (syn.len() >= 4 && hay_low.contains(syn.as_str())))
+                    && (ctrl_tokens.contains(syn)
+                        || (syn.len() >= 4 && hay_low.contains(syn.as_str())))
                 {
                     score += 5;
                 }
@@ -82,11 +97,14 @@ pub fn rank_controls_for_goal(goal: &str, controls: &[Control], limit: usize) ->
             if c.disabled {
                 score -= 20;
             }
-            RankedControl { control: c.clone(), score }
+            RankedControl {
+                control: c.clone(),
+                score,
+            }
         })
         .collect();
 
-    ranked.sort_by(|a, b| b.score.cmp(&a.score));
+    ranked.sort_by_key(|a| std::cmp::Reverse(a.score));
     ranked.truncate(limit);
     ranked
 }

@@ -44,9 +44,19 @@ pub struct DonkReflex {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BoundAction {
-    Click { backend_id: i64, element_id: String },
-    Fill { backend_id: i64, element_id: String, value: String },
-    PressKey { backend_id: Option<i64>, key: String },
+    Click {
+        backend_id: i64,
+        element_id: String,
+    },
+    Fill {
+        backend_id: i64,
+        element_id: String,
+        value: String,
+    },
+    PressKey {
+        backend_id: Option<i64>,
+        key: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,6 +65,11 @@ pub enum DonkError {
     EmptyTrace,
     MissingParam(String),
     DriftDetected(String),
+    OriginMismatch { expected: String, actual: String },
+    AmbiguousControl(String),
+    PreconditionFailed(String),
+    PostEffectUnverified(String),
+    UncertainLockActive(String),
 }
 
 pub fn validate_general_reflex(reflex: &DonkReflex) -> Result<(), DonkError> {
@@ -88,7 +103,11 @@ pub fn crystallize_from_trace(
             let raw_val = t.value.as_deref().unwrap_or("");
             let mut substituted = raw_val.to_string();
             for (k, v) in params {
-                if !v.is_empty() && substituted.to_ascii_lowercase().contains(&v.to_ascii_lowercase()) {
+                if !v.is_empty()
+                    && substituted
+                        .to_ascii_lowercase()
+                        .contains(&v.to_ascii_lowercase())
+                {
                     substituted = format!("{{{{{k}}}}}");
                     break;
                 }
@@ -159,31 +178,47 @@ fn best_control_match(
     anchor_hint: &str,
     controls: &[Control],
 ) -> Result<Control, DonkError> {
-    let hint_toks = expand_synonyms(&tokenize_general(anchor_hint));
-    let mut best: Option<(i32, &Control)> = None;
+    let hint_clean = anchor_hint.trim();
+    let hint_toks = expand_synonyms(&tokenize_general(hint_clean));
+    let mut scored: Vec<(i32, &Control)> = Vec::new();
     for c in controls {
         if c.disabled || (!expected_role.is_empty() && c.role != expected_role) {
             continue;
         }
         let mut score = 5;
-        if !anchor_hint.is_empty() && c.name.eq_ignore_ascii_case(anchor_hint) {
+        if !hint_clean.is_empty() && c.name.trim().eq_ignore_ascii_case(hint_clean) {
             score += 50;
-        } else {
+        } else if !hint_clean.is_empty() {
+            let mut token_hits = 0usize;
             let ctrl_toks = tokenize_general(&c.name);
             for ht in &hint_toks {
                 if ctrl_toks.contains(ht) {
                     score += 12;
+                    token_hits += 1;
                 }
             }
+            if token_hits == 0 {
+                continue;
+            }
         }
-        if best.is_none_or(|(bs, _)| score > bs) {
-            best = Some((score, c));
-        }
+        scored.push((score, c));
     }
-    match best {
-        Some((score, ctrl)) if score >= 5 => Ok(ctrl.clone()),
-        _ => Err(DonkError::DriftDetected(format!("{expected_role}:{anchor_hint}"))),
+    let Some(max_score) = scored.iter().map(|(s, _)| *s).max() else {
+        return Err(DonkError::DriftDetected(format!(
+            "{expected_role}:{anchor_hint}"
+        )));
+    };
+    let mut top: Vec<&Control> = scored
+        .into_iter()
+        .filter(|(s, _)| *s == max_score)
+        .map(|(_, c)| c)
+        .collect();
+    if top.len() > 1 {
+        return Err(DonkError::AmbiguousControl(format!(
+            "{expected_role}:{anchor_hint}"
+        )));
     }
+    Ok(top.remove(0).clone())
 }
 
 #[cfg(test)]
@@ -220,15 +255,34 @@ mod tests {
         let r = crystallize_from_trace("https://en.wikipedia.org", "search", &trace, &p).unwrap();
         assert_eq!(r.steps[0].value_template.as_deref(), Some("{{query}}"));
 
-        let nodes = vec![AxNode {
-            node_id: "1".into(), role: "dialog".into(), name: "Alert".into(), value: "".into(),
-            ignored: false, protected: false, disabled: false, backend_dom_node_id: Some(1),
-            modal: true, busy: false, child_ids: vec!["2".into()],
-        }, AxNode {
-            node_id: "2".into(), role: "button".into(), name: "Continue".into(), value: "".into(),
-            ignored: false, protected: false, disabled: false, backend_dom_node_id: Some(2),
-            modal: false, busy: false, child_ids: vec![],
-        }];
+        let nodes = vec![
+            AxNode {
+                node_id: "1".into(),
+                role: "dialog".into(),
+                name: "Alert".into(),
+                value: "".into(),
+                ignored: false,
+                protected: false,
+                disabled: false,
+                backend_dom_node_id: Some(1),
+                modal: true,
+                busy: false,
+                child_ids: vec!["2".into()],
+            },
+            AxNode {
+                node_id: "2".into(),
+                role: "button".into(),
+                name: "Continue".into(),
+                value: "".into(),
+                ignored: false,
+                protected: false,
+                disabled: false,
+                backend_dom_node_id: Some(2),
+                modal: false,
+                busy: false,
+                child_ids: vec![],
+            },
+        ];
         let proj = project_ax_tree("https://shop.test", "Shop", &nodes, &BTreeMap::new());
         assert_eq!(proj.active_modal_title.as_deref(), Some("Alert"));
     }

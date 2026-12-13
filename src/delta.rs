@@ -48,9 +48,12 @@ pub struct XhrSummary {
 
 pub fn diff_projections(before: &PageProjection, after: &PageProjection) -> PageDelta {
     let url_changed = (before.url != after.url).then(|| (before.url.clone(), after.url.clone()));
-    let title_changed = (before.title != after.title).then(|| (before.title.clone(), after.title.clone()));
-    let before_map: BTreeMap<&str, &Control> = before.controls.iter().map(|c| (c.id.as_str(), c)).collect();
-    let after_map: BTreeMap<&str, &Control> = after.controls.iter().map(|c| (c.id.as_str(), c)).collect();
+    let title_changed =
+        (before.title != after.title).then(|| (before.title.clone(), after.title.clone()));
+    let before_map: BTreeMap<&str, &Control> =
+        before.controls.iter().map(|c| (c.id.as_str(), c)).collect();
+    let after_map: BTreeMap<&str, &Control> =
+        after.controls.iter().map(|c| (c.id.as_str(), c)).collect();
 
     let mut added_controls = Vec::new();
     let mut changed_controls = Vec::new();
@@ -58,13 +61,21 @@ pub fn diff_projections(before: &PageProjection, after: &PageProjection) -> Page
         match before_map.get(c.id.as_str()) {
             None if added_controls.len() < MAX_DIFF_ITEMS => added_controls.push(c.clone()),
             Some(prev)
-                if (prev.name != c.name || prev.value != c.value || prev.disabled != c.disabled || prev.role != c.role)
+                if (prev.name != c.name
+                    || prev.value != c.value
+                    || prev.disabled != c.disabled
+                    || prev.role != c.role)
                     && changed_controls.len() < MAX_DIFF_ITEMS =>
             {
                 changed_controls.push(ControlChange {
-                    id: c.id.clone(), role: c.role.clone(), before_name: prev.name.clone(), after_name: c.name.clone(),
-                    before_value: prev.value.clone(), after_value: c.value.clone(),
-                    before_disabled: prev.disabled, after_disabled: c.disabled,
+                    id: c.id.clone(),
+                    role: c.role.clone(),
+                    before_name: prev.name.clone(),
+                    after_name: c.name.clone(),
+                    before_value: prev.value.clone(),
+                    after_value: c.value.clone(),
+                    before_disabled: prev.disabled,
+                    after_disabled: c.disabled,
                 });
             }
             _ => {}
@@ -78,7 +89,12 @@ pub fn diff_projections(before: &PageProjection, after: &PageProjection) -> Page
         .map(|c| c.id.clone())
         .collect();
 
-    let before_lines: BTreeSet<&str> = before.text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let before_lines: BTreeSet<&str> = before
+        .text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
     let mut added_text_lines = Vec::new();
     let mut bytes = 0usize;
     for line in after.text.lines().map(str::trim).filter(|l| !l.is_empty()) {
@@ -96,7 +112,15 @@ pub fn diff_projections(before: &PageProjection, after: &PageProjection) -> Page
         && removed_control_ids.is_empty()
         && changed_controls.is_empty()
         && added_text_lines.is_empty();
-    PageDelta { url_changed, title_changed, added_controls, removed_control_ids, changed_controls, added_text_lines, unchanged }
+    PageDelta {
+        url_changed,
+        title_changed,
+        added_controls,
+        removed_control_ids,
+        changed_controls,
+        added_text_lines,
+        unchanged,
+    }
 }
 
 impl PageDelta {
@@ -105,17 +129,35 @@ impl PageDelta {
             return "NO_VISIBLE_CHANGE".to_string();
         }
         let mut out = String::new();
-        if let Some((a, b)) = &self.url_changed { let _ = writeln!(&mut out, "URL: {a} -> {b}"); }
-        if let Some((a, b)) = &self.title_changed { let _ = writeln!(&mut out, "TITLE: {a} -> {b}"); }
+        if let Some((a, b)) = &self.url_changed {
+            let _ = writeln!(&mut out, "URL: {a} -> {b}");
+        }
+        if let Some((a, b)) = &self.title_changed {
+            let _ = writeln!(&mut out, "TITLE: {a} -> {b}");
+        }
         for c in &self.added_controls {
-            let _ = writeln!(&mut out, "+CTRL {} [{}] \"{}\" disabled={}", c.id, c.role, c.name, c.disabled);
+            let _ = writeln!(
+                &mut out,
+                "+CTRL {} [{}] \"{}\" disabled={}",
+                c.id, c.role, c.name, c.disabled
+            );
         }
-        for id in &self.removed_control_ids { let _ = writeln!(&mut out, "-CTRL {id}"); }
+        for id in &self.removed_control_ids {
+            let _ = writeln!(&mut out, "-CTRL {id}");
+        }
         for c in &self.changed_controls {
-            let _ = writeln!(&mut out, "~CTRL {} [{}] \"{}\"->\"{}\" val:\"{}\"->\"{}\"", c.id, c.role, c.before_name, c.after_name, c.before_value, c.after_value);
+            let _ = writeln!(
+                &mut out,
+                "~CTRL {} [{}] \"{}\"->\"{}\" val:\"{}\"->\"{}\"",
+                c.id, c.role, c.before_name, c.after_name, c.before_value, c.after_value
+            );
         }
-        for line in &self.added_text_lines { let _ = writeln!(&mut out, "+TEXT {line}"); }
-        for x in xhrs { let _ = writeln!(&mut out, "XHR {} {} {}", x.status, x.url, x.body_preview); }
+        for line in &self.added_text_lines {
+            let _ = writeln!(&mut out, "+TEXT {line}");
+        }
+        for x in xhrs {
+            let _ = writeln!(&mut out, "XHR {} {} {}", x.status, x.url, x.body_preview);
+        }
         out.trim_end().to_string()
     }
 }
@@ -125,9 +167,12 @@ pub fn redact_json_value(val: &mut Value) {
         Value::Object(map) => {
             for (k, v) in map.iter_mut() {
                 let low = k.to_ascii_lowercase();
-                if ["password", "token", "secret", "auth", "cookie", "card", "cvv", "ssn", "otp", "pin", "bearer", "session", "apikey", "api_key"]
-                    .iter()
-                    .any(|n| low.contains(n))
+                if [
+                    "password", "token", "secret", "auth", "cookie", "card", "cvv", "ssn", "otp",
+                    "pin", "bearer", "session", "apikey", "api_key",
+                ]
+                .iter()
+                .any(|n| low.contains(n))
                 {
                     *v = Value::String("[REDACTED]".to_string());
                 } else {
@@ -143,31 +188,66 @@ pub fn redact_json_value(val: &mut Value) {
 pub fn extract_xhr_from_events(cdp: &mut CdpClient, events: Vec<Value>) -> Vec<XhrSummary> {
     let mut out = Vec::new();
     for ev in events {
-        if out.len() >= MAX_XHR { break; }
-        if ev.get("method").and_then(Value::as_str) != Some("Network.responseReceived") { continue; }
-        let Some(params) = ev.get("params") else { continue };
-        let kind = params.get("type").and_then(Value::as_str).unwrap_or("");
-        if !matches!(kind, "XHR" | "Fetch") { continue; }
-        let Some(resp) = params.get("response") else { continue };
-        let mime = resp.get("mimeType").and_then(Value::as_str).unwrap_or("");
-        if !mime.to_ascii_lowercase().contains("json") { continue; }
-        let req_id = params.get("requestId").and_then(Value::as_str).unwrap_or("").to_string();
-        if req_id.is_empty() { continue; }
-        let url = resp.get("url").and_then(Value::as_str).unwrap_or("").to_string();
-        let status = resp.get("status").and_then(Value::as_u64).unwrap_or(0) as u16;
-        let (body_preview, truncated) = match cdp.send_command("Network.getResponseBody", json!({ "requestId": req_id })) {
-            Ok(res) if !res.get("base64Encoded").and_then(Value::as_bool).unwrap_or(false) => {
-                let raw = res.get("body").and_then(Value::as_str).unwrap_or("");
-                if let Ok(mut parsed) = serde_json::from_str::<Value>(raw) {
-                    redact_json_value(&mut parsed);
-                    truncate_utf8(&parsed.to_string(), MAX_XHR_BYTES)
-                } else {
-                    truncate_utf8(raw, MAX_XHR_BYTES)
-                }
-            }
-            _ => (String::new(), false),
+        if out.len() >= MAX_XHR {
+            break;
+        }
+        if ev.get("method").and_then(Value::as_str) != Some("Network.responseReceived") {
+            continue;
+        }
+        let Some(params) = ev.get("params") else {
+            continue;
         };
-        out.push(XhrSummary { request_id: req_id, url, status, mime_type: mime.to_string(), body_preview, truncated });
+        let kind = params.get("type").and_then(Value::as_str).unwrap_or("");
+        if !matches!(kind, "XHR" | "Fetch") {
+            continue;
+        }
+        let Some(resp) = params.get("response") else {
+            continue;
+        };
+        let mime = resp.get("mimeType").and_then(Value::as_str).unwrap_or("");
+        if !mime.to_ascii_lowercase().contains("json") {
+            continue;
+        }
+        let req_id = params
+            .get("requestId")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        if req_id.is_empty() {
+            continue;
+        }
+        let url = resp
+            .get("url")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let status = resp.get("status").and_then(Value::as_u64).unwrap_or(0) as u16;
+        let (body_preview, truncated) =
+            match cdp.send_command("Network.getResponseBody", json!({ "requestId": req_id })) {
+                Ok(res)
+                    if !res
+                        .get("base64Encoded")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false) =>
+                {
+                    let raw = res.get("body").and_then(Value::as_str).unwrap_or("");
+                    if let Ok(mut parsed) = serde_json::from_str::<Value>(raw) {
+                        redact_json_value(&mut parsed);
+                        truncate_utf8(&parsed.to_string(), MAX_XHR_BYTES)
+                    } else {
+                        truncate_utf8(raw, MAX_XHR_BYTES)
+                    }
+                }
+                _ => (String::new(), false),
+            };
+        out.push(XhrSummary {
+            request_id: req_id,
+            url,
+            status,
+            mime_type: mime.to_string(),
+            body_preview,
+            truncated,
+        });
     }
     out
 }

@@ -8,7 +8,15 @@ pub const MAX_CONTROLS: usize = 400;
 pub const MAX_TEXT_BYTES: usize = 8000;
 
 const INTERACTIVE_ROLES: &[&str] = &[
-    "button", "link", "textbox", "searchbox", "combobox", "checkbox", "radio", "tab", "menuitem",
+    "button",
+    "link",
+    "textbox",
+    "searchbox",
+    "combobox",
+    "checkbox",
+    "radio",
+    "tab",
+    "menuitem",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -77,7 +85,10 @@ pub fn truncate_utf8(s: &str, max_bytes: usize) -> (String, bool) {
 }
 
 pub fn is_protected_input_type(ty: &str) -> bool {
-    matches!(ty.trim().to_ascii_lowercase().as_str(), "password" | "file" | "hidden")
+    matches!(
+        ty.trim().to_ascii_lowercase().as_str(),
+        "password" | "file" | "hidden"
+    )
 }
 
 pub fn extract_origin(url: &str) -> String {
@@ -135,7 +146,9 @@ pub fn project_ax_tree(
         } else if role_low == "statictext" && !n.name.trim().is_empty() {
             text_parts.push(truncate_utf8(n.name.trim(), 200).0);
         }
-        let in_modal = modal_scope.as_ref().is_none_or(|scope| scope.contains(&n.node_id));
+        let in_modal = modal_scope
+            .as_ref()
+            .is_none_or(|scope| scope.contains(&n.node_id));
         if in_modal && INTERACTIVE_ROLES.contains(&role_low.as_str()) {
             if let Some(backend_id) = n.backend_dom_node_id {
                 if controls.len() < MAX_CONTROLS {
@@ -156,7 +169,7 @@ pub fn project_ax_tree(
 
     let (text, text_trunc) = truncate_utf8(&text_parts.join("\n"), MAX_TEXT_BYTES);
     truncated |= text_trunc;
-    let wall_detected = detect_wall(title, &text, &blocked);
+    let wall_detected = detect_wall(url, title, &text, &blocked);
     let context_hash = sha256_hex(&serde_json::json!([url, &text, controls.len()]).to_string());
 
     PageProjection {
@@ -207,45 +220,157 @@ fn detect_active_modal_scope(
                 }
             }
         }
-        if (dialog.modal || interactive_count > 0) && interactive_count > 0 {
-            let title = (!dialog.name.trim().is_empty())
-                .then(|| truncate_utf8(dialog.name.trim(), 120).0)
-                .unwrap_or_else(|| "dialog".to_string());
+        if dialog.modal && interactive_count > 0 {
+            let title = if !dialog.name.trim().is_empty() {
+                truncate_utf8(dialog.name.trim(), 120).0
+            } else {
+                "dialog".to_string()
+            };
             return (Some(scope), Some(title));
         }
     }
     (None, None)
 }
 
-pub fn detect_wall(title: &str, text: &str, blocked: &BTreeSet<String>) -> Option<String> {
-    let hay = format!("{title}\n{text}").to_ascii_lowercase();
-    for m in [
-        "verify you are human", "confirm you are a human", "not a bot",
-        "access to this page has been denied", "are you a robot",
-        "cloudflare", "turnstile", "recaptcha", "hcaptcha",
-        "robot check", "complete the security check", "captcha",
-    ] {
-        if hay.contains(m) {
-            return Some("captcha".to_string());
-        }
-    }
-    for m in [
-        "use a passkey", "touch id", "face id", "security key",
-        "windows hello", "approve on your phone", "authenticator app", "passkey",
-    ] {
-        if hay.contains(m) {
-            return Some("passkey_or_biometric".to_string());
-        }
-    }
-    if !blocked.is_empty()
-        || [
-            "enter verification code", "one-time passcode", "sign in to continue",
-            "log in to continue", "enter the code sent to",
-        ]
+pub fn detect_wall(
+    url: &str,
+    title: &str,
+    text: &str,
+    blocked: &BTreeSet<String>,
+) -> Option<String> {
+    let (url_low, title_low) = (url.to_ascii_lowercase(), title.to_ascii_lowercase());
+    let hay = format!("{title_low}\n{}", text.to_ascii_lowercase());
+    const CAPTCHA_URL_MARKERS: &[&str] = &["/challenge", "arkoselabs", "captcha", "turnstile"];
+    const STRONG_CAPTCHA: &[&str] = &[
+        "verify you are human",
+        "confirm you are a human",
+        "prove your humanity",
+        "are you a person or a robot",
+        "are you a robot",
+        "performing security verification",
+        "access to this page has been denied",
+        "your access has been blocked",
+        "robot check",
+        "complete the security check",
+        "attention required! | cloudflare",
+    ];
+    const WEAK_CAPTCHA: &[&str] = &[
+        "cloudflare",
+        "turnstile",
+        "recaptcha",
+        "hcaptcha",
+        "captcha",
+        "not a bot",
+    ];
+    let is_google_auth_challenge = url_low.contains("accounts.google.")
+        && url_low.contains("/signin/challenge/")
+        && !url_low.contains("recaptcha")
+        && !url_low.contains("captcha");
+    let has_captcha_url = CAPTCHA_URL_MARKERS
         .iter()
-        .any(|m| hay.contains(m))
+        .any(|m| url_low.contains(m) && !(*m == "/challenge" && is_google_auth_challenge));
+    if has_captcha_url
+        || STRONG_CAPTCHA.iter().any(|m| hay.contains(m))
+        || WEAK_CAPTCHA
+            .iter()
+            .any(|m| title_low.contains(m) || (text.len() < 1200 && hay.contains(m)))
+    {
+        return Some("captcha".to_string());
+    }
+    const PASSKEY_MARKERS: &[&str] = &[
+        "use a passkey",
+        "touch id",
+        "face id",
+        "security key",
+        "windows hello",
+        "approve on your phone",
+        "passkey",
+    ];
+    if PASSKEY_MARKERS.iter().any(|m| hay.contains(m)) {
+        return Some("passkey_or_biometric".to_string());
+    }
+    const AUTH_URL_MARKERS: &[&str] = &[
+        "://auth.",
+        "/login",
+        "/signin",
+        "/sign-in",
+        "/otp",
+        "/oauth",
+        "/v2/login",
+        "/account/login",
+    ];
+    let auth_hay = hay.replace("receive a verification code", "");
+    const AUTH_MARKERS: &[&str] = &[
+        "authenticator app",
+        "enter verification code",
+        "verification code",
+        "4-digit",
+        "6-digit",
+        "one-time passcode",
+        "one-time code",
+        "sign in to continue",
+        "log in to continue",
+        "enter the code sent to",
+        "what's your phone number or email",
+        "enter your phone number or email",
+        "sign in or sign up",
+        "log in or sign up",
+        "continue with google",
+        "continue with apple",
+        "enter your password",
+        "welcome back, sign in",
+    ];
+    let has_auth_title = ["sign in", "log in", "login", "authenticate"]
+        .iter()
+        .any(|m| title_low.contains(m));
+    if (!blocked.is_empty() && (text.len() < 2500 || has_auth_title))
+        || AUTH_URL_MARKERS.iter().any(|m| url_low.contains(m))
+        || (text.len() < 1500 && AUTH_MARKERS.iter().any(|m| auth_hay.contains(m)))
     {
         return Some("auth_or_otp".to_string());
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wall_detection_ignores_long_footer_recaptcha_and_flags_challenges() {
+        let empty = BTreeSet::new();
+        let long_article = format!(
+            "{} Protected by reCAPTCHA and Google Privacy Policy.",
+            "article word ".repeat(140)
+        );
+        assert_eq!(
+            detect_wall(
+                "https://news.example.com/story",
+                "Daily News",
+                &long_article,
+                &empty
+            ),
+            None
+        );
+        assert_eq!(
+            detect_wall(
+                "https://shop.example.com/item",
+                "Security Check",
+                "Before we continue, verify you are human.",
+                &empty,
+            )
+            .as_deref(),
+            Some("captcha")
+        );
+        assert_eq!(
+            detect_wall(
+                "https://accounts.google.com/v3/signin/challenge/pk",
+                "Verify it's you",
+                "Use a passkey to sign in",
+                &empty,
+            )
+            .as_deref(),
+            Some("passkey_or_biometric")
+        );
+    }
 }
