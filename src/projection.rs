@@ -277,18 +277,6 @@ pub fn detect_wall(
     {
         return Some("captcha".to_string());
     }
-    const PASSKEY_MARKERS: &[&str] = &[
-        "use a passkey",
-        "touch id",
-        "face id",
-        "security key",
-        "windows hello",
-        "approve on your phone",
-        "passkey",
-    ];
-    if PASSKEY_MARKERS.iter().any(|m| hay.contains(m)) {
-        return Some("passkey_or_biometric".to_string());
-    }
     const AUTH_URL_MARKERS: &[&str] = &[
         "://auth.",
         "/login",
@@ -299,6 +287,28 @@ pub fn detect_wall(
         "/v2/login",
         "/account/login",
     ];
+    const STRONG_PASSKEY: &[&str] = &[
+        "use a passkey",
+        "use your passkey",
+        "touch id",
+        "face id",
+        "windows hello",
+        "approve on your phone",
+        "confirm it's really you",
+        "confirm it\u{2019}s really you",
+    ];
+    const WEAK_PASSKEY: &[&str] = &["passkey", "security key"];
+    let is_auth_url = AUTH_URL_MARKERS.iter().any(|m| url_low.contains(m))
+        || url_low.contains("/challenge")
+        || url_low.contains("/webauthn");
+    let strong_pk = STRONG_PASSKEY.iter().any(|m| hay.contains(m));
+    let any_pk = strong_pk || WEAK_PASSKEY.iter().any(|m| hay.contains(m));
+    if (is_auth_url && any_pk)
+        || STRONG_PASSKEY.iter().any(|m| title_low.contains(m))
+        || (text.len() < 1200 && strong_pk)
+    {
+        return Some("passkey_or_biometric".to_string());
+    }
     let auth_hay = hay.replace("receive a verification code", "");
     const AUTH_MARKERS: &[&str] = &[
         "authenticator app",
@@ -361,6 +371,18 @@ mod tests {
             )
             .as_deref(),
             Some("captcha")
+        );
+        assert_eq!(
+            detect_wall(
+                "https://www.google.com/account/about/?hl=en-US",
+                "Learn More About Google's Secure and Protected Accounts - Google",
+                &format!(
+                    "Sign in easily with a passkey instead of passwords. {}",
+                    "about security ".repeat(90)
+                ),
+                &empty,
+            ),
+            None
         );
         assert_eq!(
             detect_wall(
