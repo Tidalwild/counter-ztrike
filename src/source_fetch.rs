@@ -362,7 +362,12 @@ fn parse_scheme_host_port(trimmed: &str) -> Result<(String, String, u16, String)
     if host.is_empty() {
         return Err("missing host in URL".into());
     }
-    Ok((scheme, host.to_ascii_lowercase(), port, path_and_more.into()))
+    Ok((
+        scheme,
+        host.to_ascii_lowercase(),
+        port,
+        path_and_more.into(),
+    ))
 }
 
 fn is_blocked_hostname(host: &str) -> bool {
@@ -422,10 +427,7 @@ pub fn resolve_public_url(url: &str) -> Result<ResolvedPublicUrl, String> {
     }
     for addr in &addrs {
         if is_blocked_ip(addr.ip()) {
-            return Err(format!(
-                "ssrf_blocked_resolved_ip: {host} -> {}",
-                addr.ip()
-            ));
+            return Err(format!("ssrf_blocked_resolved_ip: {host} -> {}", addr.ip()));
         }
     }
     Ok(ResolvedPublicUrl {
@@ -451,7 +453,10 @@ fn split_headers_and_body(raw: &[u8]) -> (&[u8], &[u8]) {
         };
         let hdr = &slice[..p];
         let next = &slice[p + slen..];
-        if hdr.starts_with(b"HTTP/") && hdr.windows(3).any(|w| w == b"100") && next.starts_with(b"HTTP/") {
+        if hdr.starts_with(b"HTTP/")
+            && hdr.windows(3).any(|w| w == b"100")
+            && next.starts_with(b"HTTP/")
+        {
             offset += p + slen;
             continue;
         }

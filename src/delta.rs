@@ -171,8 +171,24 @@ pub fn redact_url_query(raw_url: &str) -> String {
         return raw_url.to_string();
     };
     let sensitive = [
-        "password", "token", "secret", "auth", "cookie", "card", "cvv", "ssn", "otp", "pin",
-        "bearer", "session", "apikey", "api_key", "key", "code", "sig", "signature",
+        "password",
+        "token",
+        "secret",
+        "auth",
+        "cookie",
+        "card",
+        "cvv",
+        "ssn",
+        "otp",
+        "pin",
+        "bearer",
+        "session",
+        "apikey",
+        "api_key",
+        "key",
+        "code",
+        "sig",
+        "signature",
     ];
     let pairs: Vec<String> = qs
         .split('&')
