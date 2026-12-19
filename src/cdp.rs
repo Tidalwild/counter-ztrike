@@ -114,12 +114,47 @@ fn http_get_json(debug_addr: SocketAddr, path: &str) -> Result<Value, String> {
         .write_all(req.as_bytes())
         .map_err(|e| e.to_string())?;
     let mut raw = Vec::new();
-    stream.read_to_end(&mut raw).map_err(|e| e.to_string())?;
-    let pos = raw
-        .windows(4)
-        .position(|w| w == b"\r\n\r\n")
-        .ok_or("malformed HTTP response")?;
-    serde_json::from_slice(&raw[pos + 4..]).map_err(|e| e.to_string())
+    let mut buf = [0u8; 4096];
+    let hdr_end = loop {
+        let n = stream.read(&mut buf).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break raw
+                .windows(4)
+                .position(|w| w == b"\r\n\r\n")
+                .ok_or("malformed HTTP response")?;
+        }
+        raw.extend_from_slice(&buf[..n]);
+        if let Some(p) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+            break p;
+        }
+        if raw.len() > 65_536 {
+            return Err("HTTP header too large".into());
+        }
+    };
+    let hdr = String::from_utf8_lossy(&raw[..hdr_end]);
+    let content_len: Option<usize> = hdr.lines().find_map(|l| {
+        let (k, v) = l.split_once(':')?;
+        if k.trim().eq_ignore_ascii_case("content-length") {
+            v.trim().parse().ok()
+        } else {
+            None
+        }
+    });
+    let body_start = hdr_end + 4;
+    if let Some(cl) = content_len {
+        while raw.len() < body_start + cl {
+            let n = stream.read(&mut buf).map_err(|e| e.to_string())?;
+            if n == 0 {
+                break;
+            }
+            raw.extend_from_slice(&buf[..n]);
+        }
+        serde_json::from_slice(&raw[body_start..(body_start + cl).min(raw.len())])
+            .map_err(|e| e.to_string())
+    } else {
+        stream.read_to_end(&mut raw).map_err(|e| e.to_string())?;
+        serde_json::from_slice(&raw[body_start..]).map_err(|e| e.to_string())
+    }
 }
 
 pub fn discover_page_target(

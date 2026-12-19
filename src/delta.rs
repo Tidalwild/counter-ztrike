@@ -162,6 +162,40 @@ impl PageDelta {
     }
 }
 
+pub fn redact_url_query(raw_url: &str) -> String {
+    let (without_frag, frag) = match raw_url.split_once('#') {
+        Some((l, r)) => (l, Some(r)),
+        None => (raw_url, None),
+    };
+    let Some((base, qs)) = without_frag.split_once('?') else {
+        return raw_url.to_string();
+    };
+    let sensitive = [
+        "password", "token", "secret", "auth", "cookie", "card", "cvv", "ssn", "otp", "pin",
+        "bearer", "session", "apikey", "api_key", "key", "code", "sig", "signature",
+    ];
+    let pairs: Vec<String> = qs
+        .split('&')
+        .map(|part| {
+            let Some((k, v)) = part.split_once('=') else {
+                return part.to_string();
+            };
+            let kl = k.to_ascii_lowercase();
+            if sensitive.iter().any(|n| kl.contains(n)) {
+                format!("{k}=[REDACTED]")
+            } else {
+                format!("{k}={v}")
+            }
+        })
+        .collect();
+    let mut out = format!("{base}?{}", pairs.join("&"));
+    if let Some(f) = frag {
+        out.push('#');
+        out.push_str(f);
+    }
+    out
+}
+
 pub fn redact_json_value(val: &mut Value) {
     match val {
         Value::Object(map) => {
@@ -242,7 +276,7 @@ pub fn extract_xhr_from_events(cdp: &mut CdpClient, events: Vec<Value>) -> Vec<X
             };
         out.push(XhrSummary {
             request_id: req_id,
-            url,
+            url: redact_url_query(&url),
             status,
             mime_type: mime.to_string(),
             body_preview,
@@ -308,6 +342,10 @@ mod tests {
             ],
         );
         let delta = diff_projections(&a, &b);
+        assert_eq!(
+            redact_url_query("https://api.example/x?q=ok&token=SECRET&api_key=K#h"),
+            "https://api.example/x?q=ok&token=[REDACTED]&api_key=[REDACTED]#h"
+        );
         assert!(!delta.unchanged);
         let rendered = delta.render_compact(&[]);
         assert!(rendered.contains("URL: https://example.test/a -> https://example.test/b"));
