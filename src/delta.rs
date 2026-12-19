@@ -251,3 +251,84 @@ pub fn extract_xhr_from_events(cdp: &mut CdpClient, events: Vec<Value>) -> Vec<X
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mk_proj(url: &str, text: &str, controls: Vec<Control>) -> PageProjection {
+        PageProjection {
+            url: url.into(),
+            origin: "https://example.test".into(),
+            title: "Shop".into(),
+            headings: vec![],
+            text: text.into(),
+            truncated: false,
+            active_modal_title: None,
+            wall_detected: None,
+            controls,
+            context_hash: "h".into(),
+        }
+    }
+
+    #[test]
+    fn diff_and_xhr_redaction_work_cleanly() {
+        let a = mk_proj(
+            "https://example.test/a",
+            "Welcome",
+            vec![Control {
+                id: "e0".into(),
+                role: "textbox".into(),
+                name: "Search".into(),
+                value: "".into(),
+                disabled: false,
+                backend_dom_node_id: 1,
+            }],
+        );
+        let b = mk_proj(
+            "https://example.test/b",
+            "Welcome\nResult: Rust",
+            vec![
+                Control {
+                    id: "e0".into(),
+                    role: "textbox".into(),
+                    name: "Search".into(),
+                    value: "Rust".into(),
+                    disabled: false,
+                    backend_dom_node_id: 1,
+                },
+                Control {
+                    id: "e1".into(),
+                    role: "button".into(),
+                    name: "Open".into(),
+                    value: "".into(),
+                    disabled: false,
+                    backend_dom_node_id: 2,
+                },
+            ],
+        );
+        let delta = diff_projections(&a, &b);
+        assert!(!delta.unchanged);
+        let rendered = delta.render_compact(&[]);
+        assert!(rendered.contains("URL: https://example.test/a -> https://example.test/b"));
+        assert!(rendered.contains("+CTRL e1"));
+        assert!(rendered.contains("~CTRL e0"));
+        assert!(rendered.contains("+TEXT Result: Rust"));
+        assert_eq!(
+            diff_projections(&a, &a).render_compact(&[]),
+            "NO_VISIBLE_CHANGE"
+        );
+
+        let mut payload = json!({
+            "item": "Book",
+            "api_key": "sk-secret",
+            "nested": { "password": "pw", "sessionId": "abc", "price": 12 }
+        });
+        redact_json_value(&mut payload);
+        assert_eq!(payload["item"], "Book");
+        assert_eq!(payload["api_key"], "[REDACTED]");
+        assert_eq!(payload["nested"]["password"], "[REDACTED]");
+        assert_eq!(payload["nested"]["sessionId"], "[REDACTED]");
+        assert_eq!(payload["nested"]["price"], 12);
+    }
+}
